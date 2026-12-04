@@ -82,8 +82,10 @@
 <script>
   "use strict";
   const WEBMAP_ID = "4f5b0595df734fffb49bb7878f90b4a8";
-  // No se almacena ninguna API Key. Este ejemplo requiere acceso público
-  // al WebMap y a las capas, o autenticación compatible configurada aparte.
+  // Dejar vacío cuando el WebMap y todas sus capas sean públicos.
+  // Una clave escrita aquí será visible en el sitio público de GitHub Pages;
+  // NO usar para datos confidenciales ni credenciales con edición.
+  const API_KEY = "AAPTau_nQw2ZA3zm4IhJs7lxfQw..fefpGodSczcBYKwqCwD-qF9A4xAHBvm_T7SguCi0S5WP7E-Quc5_crlNaSMt5BJfx2mSaxiJm5ozIwDsUt-P4cwMDBY-5aOioWvaIOBZ3lp2kF0-MnKV0qJTpQTV20oxetzgvVo54w8-GbgqHRZFGUFfPHrRhoYK4UcGcXS932PFv4nUfOjGasXU90JhAOvxe_c7tXf-56u3BzWFnp0kP4yv8Ad3ZLybg4LYHWkkV1pjtKvWHsdVrOR1JXNzxZA5ubdQ9as.AT1_oIH9HGd6";
 
   const $ = id => document.getElementById(id);
   const estado = (msg, error=false) => {
@@ -112,9 +114,15 @@
     }
   });
 
-  require(["esri/WebMap", "esri/views/MapView", "esri/widgets/ScaleBar"],
-    function(WebMap, MapView, ScaleBar) {
-      const mapa = new WebMap({ portalItem: { id: WEBMAP_ID } });
+  require(["esri/config", "esri/WebMap", "esri/views/MapView", "esri/widgets/ScaleBar"],
+    function(esriConfig, WebMap, MapView, ScaleBar) {
+      if (API_KEY.trim()) esriConfig.apiKey = API_KEY.trim();
+      const mapa = new WebMap({
+        portalItem: {
+          id: WEBMAP_ID,
+          ...(API_KEY.trim() ? { apiKey: API_KEY.trim() } : {})
+        }
+      });
       let baseOriginal = null;
       const vista = new MapView({ container: "viewDiv", map: mapa, ui: { components:["zoom", "attribution"] } });
 
