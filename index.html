@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173b51">
+  <title>SUDS | Visor de Aliviaderos</title>
+  <link rel="stylesheet" href="https://js.arcgis.com/4.34/esri/themes/light/main.css">
+  <script src="https://js.arcgis.com/4.34/"></script>
+  <style>
+    :root { --azul:#173b51; --borde:#dce4ea; --texto:#233746; }
+    * { box-sizing:border-box; }
+    html, body { height:100%; width:100%; margin:0; font-family:"Segoe UI",Arial,sans-serif; color:var(--texto); }
+    .app { height:100%; display:flex; flex-direction:column; }
+    header { background:var(--azul); color:#fff; min-height:65px; padding:11px 18px;
+      display:flex; align-items:center; justify-content:space-between; gap:16px; }
+    h1 { font-size:19px; font-weight:600; line-height:1.2; margin:0 0 4px; }
+    .sub { font-size:12px; color:#d2e3ea; }
+    .tag { font-size:12px; white-space:nowrap; color:#d2e3ea; }
+    .map-wrap { position:relative; flex:1; min-height:0; background:#eff3f5; }
+    #viewDiv { position:absolute; inset:0; }
+    .toolbar { position:absolute; z-index:20; right:16px; top:16px; display:flex; gap:8px; }
+    button { font:inherit; cursor:pointer; }
+    .tool-btn { display:flex; align-items:center; gap:7px; padding:10px 13px;
+      border:1px solid #cfdbe2; border-radius:7px; background:#fff; color:#153d53;
+      box-shadow:0 2px 7px #0002; font-size:13px; font-weight:600; }
+    .tool-btn[aria-expanded="true"] { background:#e8f3f9; border-color:#74a9c6; }
+    .tool-btn:hover { background:#edf6fa; }
+    .panel { position:absolute; z-index:19; right:16px; top:67px; width:300px; max-width:calc(100vw - 32px);
+      max-height:calc(100% - 92px); overflow:auto; background:#fff; border:1px solid var(--borde);
+      border-radius:9px; box-shadow:0 8px 25px #0003; padding:0 12px 12px; }
+    .panel[hidden] { display:none; }
+    .panel h2 { position:sticky; top:0; background:#fff; font-size:15px; margin:0 -12px 10px;
+      padding:15px 13px 12px; border-bottom:1px solid var(--borde); }
+    .option { display:flex; align-items:center; gap:10px; padding:10px 4px; border-bottom:1px solid #edf1f3;
+      font-size:13px; cursor:pointer; }
+    .option:last-child { border:0; }
+    .option input { accent-color:#17658d; width:16px; height:16px; flex:0 0 auto; margin:0; }
+    .option span { overflow-wrap:anywhere; }
+    .message { font-size:12px; color:#566c78; line-height:1.5; margin:7px 0; }
+    .status { position:absolute; left:16px; bottom:18px; z-index:15; max-width:min(520px,calc(100vw - 32px));
+      border-radius:6px; padding:9px 12px; background:#ffffffed; box-shadow:0 2px 9px #0002;
+      font-size:12px; line-height:1.45; }
+    .status[hidden] { display:none; }
+    @media(max-width:620px) {
+      header { padding:10px 12px; }
+      h1 { font-size:16px; }
+      .tag { display:none; }
+      .toolbar { right:10px; top:10px; gap:5px; }
+      .tool-btn { padding:9px 10px; font-size:12px; }
+      .panel { right:10px; top:58px; max-height:calc(100% - 78px); }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div><h1>Visor SUDS · Aliviaderos</h1><div class="sub">Mapa interactivo de ArcGIS Online</div></div>
+    <div class="tag">Capas y mapas base</div>
+  </header>
+  <div class="map-wrap">
+    <div id="viewDiv" aria-label="Mapa de aliviaderos"></div>
+
+    <nav class="toolbar" aria-label="Controles del mapa">
+      <button class="tool-btn" id="btnCapas" aria-expanded="false" aria-controls="panelCapas">☷ Capas</button>
+      <button class="tool-btn" id="btnBase" aria-expanded="false" aria-controls="panelBase">▧ Mapa base</button>
+    </nav>
+
+    <section class="panel" id="panelCapas" aria-label="Activar y desactivar capas" hidden>
+      <h2>Capas del WebMap</h2>
+      <div id="capasLista"><p class="message">Cargando capas...</p></div>
+    </section>
+
+    <section class="panel" id="panelBase" aria-label="Cambiar mapa base" hidden>
+      <h2>Mapa base</h2>
+      <div id="basesLista"></div>
+    </section>
+
+    <div class="status" id="estado" role="status">Cargando WebMap...</div>
+  </div>
+</div>
+<script>
+  "use strict";
+  const WEBMAP_ID = "4f5b0595df734fffb49bb7878f90b4a8";
+  // No se almacena ninguna API Key. Este ejemplo requiere acceso público
+  // al WebMap y a las capas, o autenticación compatible configurada aparte.
+
+  const $ = id => document.getElementById(id);
+  const estado = (msg, error=false) => {
+    const el = $("estado");
+    el.textContent = msg;
+    el.style.color = error ? "#982f30" : "#365064";
+    el.hidden = !msg;
+  };
+  const paneles = { btnCapas: "panelCapas", btnBase: "panelBase" };
+
+  function abrirPanel(botonId) {
+    const destino = paneles[botonId];
+    const mostrar = $(destino).hidden;
+    Object.entries(paneles).forEach(([boton, panel]) => {
+      $(panel).hidden = !(panel === destino && mostrar);
+      $(boton).setAttribute("aria-expanded", String(panel === destino && mostrar));
+    });
+  }
+  Object.keys(paneles).forEach(id => $(id).addEventListener("click", () => abrirPanel(id)));
+  document.addEventListener("keydown", e => {
+    if(e.key === "Escape") {
+      Object.entries(paneles).forEach(([boton,panel]) => {
+        $(panel).hidden = true;
+        $(boton).setAttribute("aria-expanded", "false");
+      });
+    }
+  });
+
+  require(["esri/WebMap", "esri/views/MapView", "esri/widgets/ScaleBar"],
+    function(WebMap, MapView, ScaleBar) {
+      const mapa = new WebMap({ portalItem: { id: WEBMAP_ID } });
+      let baseOriginal = null;
+      const vista = new MapView({ container: "viewDiv", map: mapa, ui: { components:["zoom", "attribution"] } });
+
+      const baseOptions = [
+        { id:"original", nombre:"Original del WebMap" },
+        { id:"satellite", nombre:"Imágenes satelitales" },
+        { id:"hybrid", nombre:"Imágenes con etiquetas" },
+        { id:"topo-vector", nombre:"Topográfico" },
+        { id:"streets-vector", nombre:"Calles" },
+        { id:"gray-vector", nombre:"Gris claro" },
+        { id:"dark-gray-vector", nombre:"Gris oscuro" }
+      ];
+      let baseActual = "original";
+
+      function crearControlesBase() {
+        const lista = $("basesLista");
+        lista.replaceChildren();
+        for (const base of baseOptions) {
+          const fila = document.createElement("label");
+          fila.className = "option";
+          const input = document.createElement("input");
+          input.type = "radio"; input.name = "mapaBase"; input.value = base.id;
+          input.checked = base.id === baseActual;
+          const texto = document.createElement("span");
+          texto.textContent = base.nombre;
+          fila.append(input, texto);
+          input.addEventListener("change", () => {
+            if(!input.checked) return;
+            try {
+              mapa.basemap = base.id === "original" ? baseOriginal : base.id;
+              baseActual = base.id;
+              estado("");
+            } catch(e) {
+              estado("No se pudo cambiar el mapa base: " + e.message, true);
+            }
+          });
+          lista.append(fila);
+        }
+      }
+
+      function agregarCapas(capas, contenedor, nivel=0) {
+        capas.forEach(capa => {
+          const fila = document.createElement("label");
+          fila.className = "option";
+          fila.style.paddingLeft = (4 + 15 * nivel) + "px";
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.checked = capa.visible;
+          input.disabled = false;
+          const nombre = document.createElement("span");
+          nombre.textContent = capa.title || "Capa sin nombre";
+          fila.append(input, nombre);
+          input.addEventListener("change", () => { capa.visible = input.checked; });
+          contenedor.append(fila);
+          // Incluye subcapas cuando el WebMap contiene capas agrupadas.
+          if(capa.layers && capa.layers.length) agregarCapas(capa.layers.toArray(), contenedor, nivel+1);
+        });
+      }
+
+      function pintarCapas() {
+        const lista = $("capasLista");
+        lista.replaceChildren();
+        const capas = mapa.layers.toArray();
+        if (!capas.length) {
+          const p = document.createElement("p");
+          p.className = "message";
+          p.textContent = "El WebMap no contiene capas operativas visibles en su configuración.";
+          lista.append(p);
+          return;
+        }
+        agregarCapas(capas, lista);
+      }
+
+      async function iniciar() {
+        try {
+          await mapa.load();
+          await vista.when();
+          baseOriginal = mapa.basemap;
+          pintarCapas();
+          crearControlesBase();
+          vista.ui.add(new ScaleBar({ view:vista, unit:"metric" }), "bottom-left");
+          estado("");
+          // Un servicio privado puede seguir rechazando la carga de una capa.
+          const resultados = await Promise.allSettled(mapa.layers.toArray().map(capa => capa.load()));
+          const fallidas = resultados.filter(r => r.status === "rejected").length;
+          if(fallidas) estado(fallidas + " capa(s) no pudieron cargarse. Revisa su acceso en ArcGIS Online.", true);
+        } catch(e) {
+          console.error("Error cargando WebMap:", e);
+          estado("No se pudo abrir el WebMap. Verifica su uso compartido y el acceso a sus capas en ArcGIS Online.", true);
+          $("capasLista").textContent = "No se pudieron consultar las capas.";
+          crearControlesBase();
+        }
+      }
+      iniciar();
+      // Refresca el estado de las casillas al volver a abrir el panel.
+      $("btnCapas").addEventListener("click", () => {
+        if(!$("panelCapas").hidden && mapa.loaded) pintarCapas();
+      });
+    });
+</script>
+</body>
+</html>
